@@ -103,6 +103,8 @@ end
 end
 
 include("test_hsl_subsolver.jl")
+include("test_mumps_subsolver.jl")
+CUDA.functional() && include("test_cudss_subsolver.jl")
 include("test_qrmumps_subsolver.jl")
 include("restart.jl")
 include("callback.jl")
