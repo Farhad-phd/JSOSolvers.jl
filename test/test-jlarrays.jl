@@ -13,7 +13,7 @@ JLArrays.allowscalar(false)
     ("R2N (non_mono_size = 3)", () -> R2N(BroadcastRosenbrock(S); non_mono_size = 3)),
     ("R2Adam", () -> R2Adam(BroadcastRosenbrock(S))),
     ("R2Adam (:euclidean)", () -> R2Adam(BroadcastRosenbrock(S); variant = :euclidean)),
-    ("R2Adam (:fo)", () -> R2Adam(BroadcastRosenbrock(S); variant = :fo)),
+    ("R2Adam (:linear)", () -> R2Adam(BroadcastRosenbrock(S); variant = :linear)),
     ("R2Adam (non_mono_size = 3)", () -> R2Adam(BroadcastRosenbrock(S); non_mono_size = 3)),
     ("TR", () -> TR(BroadcastRosenbrock(S))),
     ("fomo", () -> fomo(BroadcastRosenbrock(S))),

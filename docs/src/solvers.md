@@ -8,6 +8,7 @@
 - [`R2`](@ref)
 - [`fomo`](@ref)
 - [`R2N`](@ref)
+- [`R2Adam`](@ref)
 - [`R2NLS`](@ref)
 
 | Problem type          | Solvers  |

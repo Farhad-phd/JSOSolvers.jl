@@ -58,8 +58,7 @@ end
   @test stats.status == :first_order
 end
 
-@testset "Test R2Adam variants, exact damping, and Toint counterexample" begin
-  
+@testset "Test R2Adam variants, exact damping, moment updates, and Toint counterexample" begin
   # 1. Exact damping invariants: sufficient decrease and gradient-related norm bound
   ak = 4.0
   ωk = -6.0 # strong uphill momentum component
@@ -75,7 +74,7 @@ end
   @test sqrt(ak + 2 * βtilde * ωk + βtilde^2 * χk) <= κ2 * sqrt(ak) + 1e-12
   # When momentum equals gradient (δ = 0 => ωk = 0, χk = 0), no damping occurs (βtilde == βeff)
   @test JSOSolvers.r2adam_damping(ak, 0.0, 0.0, ck, θ, κ2, βeff) == βeff
-  
+
   # 2. Initial σ0, RMSProp mode (β1 = 0), and all three variants
   nlp = ADNLPModel(x -> (x[1] - 1)^2 + 10 * (x[2] - x[1]^2)^2, [-1.2; 1.0])
   σ_init = Ref(0.0)
@@ -85,13 +84,13 @@ end
   @test stats.status == :first_order
   stats_rms = R2Adam(nlp; β1 = 0.0)
   @test stats_rms.status == :first_order
-  for variant in (:weighted, :euclidean, :fo)
+  for variant in (:weighted, :euclidean, :linear)
     NLPModels.reset!(nlp)
     st = R2Adam(nlp; variant = variant)
     @test st.status == :first_order
     @test isapprox(st.solution, [1.0; 1.0], atol = 1e-4)
   end
-  
+
   # 3. Toint (2023) 1D counterexample where deterministic constant-step Adam diverges
   ϵv = 1e-8
   αbar = 1.0 / (1.0 + ϵv) # exact initial R2Adam step when σ0 -> 0
@@ -105,11 +104,28 @@ end
   end
   for σ0 in (1e-6, 1.0, 100.0)
     nlp_toint = ADNLPModel(f_toint, [0.0])
-    st_toint = R2Adam(nlp_toint; σ0 = σ0, ϵv = ϵv)
+    st_toint = R2Adam(nlp_toint; σ0 = σ0, ϵv = ϵv, max_iter = 10_000)
     @test st_toint.status == :first_order
     @test st_toint.dual_feas <= 1e-6
     @test st_toint.objective < -0.05 * αbar
   end
+
+  # 4. Adam's moments are updated only on accepted steps
+  nlp = ADNLPModel(x -> (x[1] - 1)^2 + 10 * (x[2] - x[1]^2)^2, [-1.2; 1.0])
+  b_prev = zeros(2)
+  v_prev = zeros(2)
+  nrejected = Ref(0)
+  function cb_moments(nlp, solver, stats)
+    if stats.iter > 0 && stats.step_status == :rejected
+      nrejected[] += 1
+      @test solver.b == b_prev
+      @test solver.v == v_prev
+    end
+    b_prev .= solver.b
+    v_prev .= solver.v
+  end
+  R2Adam(nlp; σ0 = 1e-3, callback = cb_moments) # a learning rate close to 1 forces rejections
+  @test nrejected[] > 0
 end
 
 @testset "Test small residual checks $solver" for solver in
@@ -129,7 +145,7 @@ end
 end
 
 @testset "Test iteration limit" begin
-  @testset "$fun" for fun in (R2, R2N, fomo, R2Adam,lbfgs, tron, trunk)
+  @testset "$fun" for fun in (R2, R2N, fomo, R2Adam, lbfgs, tron, trunk)
     f(x) = (x[1] - 1)^2 + 4 * (x[2] - x[1]^2)^2
     nlp = ADNLPModel(f, [-1.2; 1.0])
 

@@ -11,7 +11,7 @@ function tests()
         ("R2N", R2N),
         ("R2Adam", R2Adam),
         ("R2Adam_euclidean", (nlp; kwargs...) -> R2Adam(nlp; variant = :euclidean, kwargs...)),
-        ("R2Adam_fo", (nlp; kwargs...) -> R2Adam(nlp; variant = :fo, kwargs...)),
+        ("R2Adam_linear", (nlp; kwargs...) -> R2Adam(nlp; variant = :linear, kwargs...)),
         (
           "R2N_ShiftedLBFGS",
           (nlp; kwargs...) -> R2N(LBFGSModel(nlp), subsolver = ShiftedLBFGSSolver; kwargs...),

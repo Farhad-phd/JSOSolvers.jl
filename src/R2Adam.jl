@@ -1,28 +1,28 @@
 export R2Adam, R2AdamSolver, R2AdamParameterSet
 
-const r2adam_variants_allowed = [:weighted, :euclidean, :fo]
+const r2adam_variants_allowed = [:weighted, :euclidean, :linear]
 
 """
-    R2AdamParameterSet([nlp]; η1, η2, γ1, γ2, γ3, θ, κ2, β1, β2, ϵv, σ0, σmin, non_mono_size, variant)
+    R2AdamParameterSet(nlp; η1, η2, γ1, γ2, γ3, θ, κ2, β1, β2, ϵv, σ0, σmin, non_mono_size, variant)
 
 Parameter set for the `R2Adam` solver. Controls algorithmic tolerances, Adam moment decay rates,
 momentum damping, and step acceptance.
 
 # Keyword Arguments
-- `η1 = eps(T)^(1/4)`: Accept step if actual/predicted reduction ≥ η1 (`0 < η1 ≤ η2 < 1`).
-- `η2 = T(0.95)`: Step is very successful if reduction ≥ η2 (`0 < η1 ≤ η2 < 1`).
-- `γ1 = T(1.0)`: Regularization factor on successful (not very successful) step (`1 ≤ γ1 ≤ γ2`).
-- `γ2 = T(2.5)`: Regularization increase factor on rejected step (`γ2 > 1` and `γ1 ≤ γ2`).
-- `γ3 = T(0.5)`: Regularization decrease factor on very successful step (`0 < γ3 ≤ 1`).
-- `θ = T(0.1)`: Sufficient-decrease parameter (`0 < θ ≤ 1/2`).
-- `κ2 = eps(T)^(-1/3)`: Relative step-length bound parameter (`κ2 ≥ 1`).
-- `β1 = T(0.9)`: Exponential decay rate for the first-moment estimate (`0 ≤ β1 < 1`).
-- `β2 = T(0.999)`: Exponential decay rate for the second-moment estimate (`0 ≤ β2 < 1`).
-- `ϵv = √eps(T)`: Diagonal metric safeguard (`ϵv > 0`).
-- `σ0 = T(1.0)`: Initial regularization parameter (`σ0 > 0`).
-- `σmin = eps(T)`: Minimum regularization parameter (`σmin ≥ 0`).
-- `non_mono_size = 1`: Window size for non-monotone acceptance (`non_mono_size ≥ 1`).
-- `variant = :weighted`: Regularization variant (`:weighted`, `:euclidean`, or `:fo`).
+- `η1 = eps(T)^(1/4)`: Accept step if actual/predicted reduction ≥ η1 (0 < η1 ≤ η2 < 1).
+- `η2 = T(0.95)`: Step is very successful if reduction ≥ η2 (0 < η1 ≤ η2 < 1).
+- `γ1 = T(1.5)`: Regularization increase factor on successful (but not very successful) step (1 < γ1 ≤ γ2).
+- `γ2 = T(2.5)`: Regularization increase factor on rejected step (γ1 ≤ γ2).
+- `γ3 = T(0.5)`: Regularization decrease factor on very successful step (0 < γ3 ≤ 1).
+- `θ = T(0.1)`: Sufficient-decrease parameter (0 < θ ≤ 1/2).
+- `κ2 = eps(T)^(-1/3)`: Maximum allowed ratio between the norms of the step and of the Cauchy step (κ2 ≥ 1), in the Dₖ-norm for `:weighted` and `:linear` and in the (Dₖ + σₖ I)-norm for `:euclidean`. The default makes this bound inactive in practice, as `θ2` in `R2N`.
+- `β1 = T(0.9)`: Exponential decay rate for the first-moment estimate (0 ≤ β1 < 1).
+- `β2 = T(0.999)`: Exponential decay rate for the second-moment estimate (0 ≤ β2 < 1).
+- `ϵv = √eps(T)`: Diagonal metric safeguard (ϵv > 0).
+- `σ0 = T(1.0)`: Initial regularization parameter (σ0 > 0). With the `:weighted` variant, the first step moves each coordinate i with |∂ᵢf(x₀)| ≫ ϵv by about 1 / (1 + σ0).
+- `σmin = eps(T)`: Minimum regularization parameter.
+- `non_mono_size = 1`: Window size for non-monotone acceptance. The convergence analysis of R2Adam assumes `non_mono_size = 1`.
+- `variant = :weighted`: Regularization variant (`:weighted`, `:euclidean`, or `:linear`).
 """
 struct R2AdamParameterSet{T} <: AbstractParameterSet
   η1::Parameter{T, RealInterval{T}}
@@ -47,7 +47,7 @@ const R2Adam_η1 = DefaultParameter(nlp -> begin
   T(eps(T))^(T(1) / T(4))
 end, "eps(T)^(1/4)")
 const R2Adam_η2 = DefaultParameter(nlp -> eltype(nlp.meta.x0)(0.95), "T(0.95)")
-const R2Adam_γ1 = DefaultParameter(nlp -> one(eltype(nlp.meta.x0)), "T(1.0)")
+const R2Adam_γ1 = DefaultParameter(nlp -> eltype(nlp.meta.x0)(1.5), "T(1.5)")
 const R2Adam_γ2 = DefaultParameter(nlp -> eltype(nlp.meta.x0)(2.5), "T(2.5)")
 const R2Adam_γ3 = DefaultParameter(nlp -> eltype(nlp.meta.x0)(0.5), "T(0.5)")
 const R2Adam_θ = DefaultParameter(nlp -> eltype(nlp.meta.x0)(0.1), "T(0.1)")
@@ -87,7 +87,7 @@ function R2AdamParameterSet(
   variant::Symbol = get(R2Adam_variant, nlp),
 ) where {T}
   @assert zero(T) < η1 <= η2 < one(T) "η1, η2 must satisfy 0 < η1 ≤ η2 < 1"
-  @assert one(T) <= γ1 <= γ2 && γ2 > one(T) "γ1, γ2 must satisfy 1 ≤ γ1 ≤ γ2 and γ2 > 1"
+  @assert one(T) < γ1 <= γ2 "γ1, γ2 must satisfy 1 < γ1 ≤ γ2"
   @assert zero(T) < γ3 <= one(T) "γ3 must satisfy 0 < γ3 ≤ 1"
   @assert zero(T) < θ <= one(T) / T(2) "θ must satisfy 0 < θ ≤ 1/2"
   @assert κ2 >= one(T) "κ2 must satisfy κ2 ≥ 1"
@@ -102,7 +102,7 @@ function R2AdamParameterSet(
   return R2AdamParameterSet{T}(
     Parameter(η1, RealInterval(zero(T), one(T), lower_open = true, upper_open = true)),
     Parameter(η2, RealInterval(zero(T), one(T), lower_open = true, upper_open = true)),
-    Parameter(γ1, RealInterval(one(T), T(Inf), lower_open = false, upper_open = true)),
+    Parameter(γ1, RealInterval(one(T), T(Inf), lower_open = true, upper_open = true)),
     Parameter(γ2, RealInterval(one(T), T(Inf), lower_open = true, upper_open = true)),
     Parameter(γ3, RealInterval(zero(T), one(T), lower_open = true, upper_open = false)),
     Parameter(θ, RealInterval(zero(T), one(T) / T(2), lower_open = true, upper_open = false)),
@@ -133,7 +133,7 @@ only on accepted steps.
 Three regularization variants are available via `variant`:
 - `:weighted` (default): regularizes with `½ σₖ ‖s‖²_{Dₖ}`, yielding step `sₖ = -(1 / (1 + σₖ)) Dₖ⁻¹ uₖ`.
 - `:euclidean`: regularizes with `½ σₖ ‖s‖₂²`, yielding step `sₖ = -(Dₖ + σₖ I)⁻¹ uₖ`.
-- `:fo`: linear progress model (`Bₖ = 0`) with `½ σₖ ‖s‖²_{Dₖ}`, yielding step `sₖ = -(1 / σₖ) Dₖ⁻¹ uₖ`.
+- `:linear`: linear model (`Bₖ = 0`) regularized with `½ σₖ ‖s‖²_{Dₖ}`, yielding step `sₖ = -(1 / σₖ) Dₖ⁻¹ uₖ`.
 
 For advanced usage, first define a `R2AdamSolver` to preallocate the memory used in the algorithm,
 and then call `solve!`:
@@ -147,18 +147,18 @@ and then call `solve!`:
 # Keyword arguments
 - `η1::T = $(R2Adam_η1)`: step acceptance parameter, see [`R2AdamParameterSet`](@ref).
 - `η2::T = $(R2Adam_η2)`: very-successful step threshold, see [`R2AdamParameterSet`](@ref).
-- `γ1::T = $(R2Adam_γ1)`: regularization update factor on successful step, see [`R2AdamParameterSet`](@ref).
+- `γ1::T = $(R2Adam_γ1)`: regularization increase factor on successful step, see [`R2AdamParameterSet`](@ref).
 - `γ2::T = $(R2Adam_γ2)`: regularization increase factor on rejected step, see [`R2AdamParameterSet`](@ref).
 - `γ3::T = $(R2Adam_γ3)`: regularization decrease factor on very successful step, see [`R2AdamParameterSet`](@ref).
 - `θ::T = $(R2Adam_θ)`: sufficient-decrease parameter (`0 < θ ≤ 1/2`), see [`R2AdamParameterSet`](@ref).
-- `κ2::T = $(R2Adam_κ2)`: step-length bound parameter (`κ2 ≥ 1`), see [`R2AdamParameterSet`](@ref).
+- `κ2::T = $(R2Adam_κ2)`: maximum ratio between the norms of the step and of the Cauchy step (`κ2 ≥ 1`), see [`R2AdamParameterSet`](@ref).
 - `β1::T = $(R2Adam_β1)`: first-moment decay rate (`0 ≤ β1 < 1`), see [`R2AdamParameterSet`](@ref).
 - `β2::T = $(R2Adam_β2)`: second-moment decay rate (`0 ≤ β2 < 1`), see [`R2AdamParameterSet`](@ref).
 - `ϵv::T = $(R2Adam_ϵv)`: diagonal metric safeguard (`ϵv > 0`), see [`R2AdamParameterSet`](@ref).
 - `σ0::T = $(R2Adam_σ0)`: initial regularization parameter (`σ0 > 0`), see [`R2AdamParameterSet`](@ref).
 - `σmin::T = $(R2Adam_σmin)`: minimum regularization parameter (`σmin ≥ 0`), see [`R2AdamParameterSet`](@ref).
-- `non_mono_size::Int = $(R2Adam_non_mono_size)`: non-monotone history size (`1` for monotone), see [`R2AdamParameterSet`](@ref).
-- `variant::Symbol = $(R2Adam_variant)`: regularization variant (`:weighted`, `:euclidean`, or `:fo`).
+- `non_mono_size::Int = $(R2Adam_non_mono_size)`: the size of the non-monotone behaviour. If > 1, the algorithm will use a non-monotone strategy to accept steps; the convergence analysis assumes `non_mono_size = 1`.
+- `variant::Symbol = $(R2Adam_variant)`: regularization variant (`:weighted`, `:euclidean`, or `:linear`).
 - `x::V = nlp.meta.x0`: the initial guess.
 - `atol::T = √eps(T)`: absolute tolerance.
 - `rtol::T = √eps(T)`: relative tolerance: algorithm stops when `‖∇f(xᵏ)‖ ≤ atol + rtol * ‖∇f(x⁰)‖`.
@@ -193,6 +193,7 @@ mutable struct R2AdamSolver{T, V} <: AbstractOptimizationSolver
   x::V               # Current iterate x_k
   xt::V              # Trial iterate x_k + s_k (also scratch before trial point)
   gx::V              # Gradient g_k = ∇f(x_k)
+  gt::V              # Gradient ∇f(xt), used for the roundoff correction of the actual reduction
   s::V               # Trial step s_k
   b::V               # Previous damped bias-corrected momentum b̂_{j-1}
   v::V               # Previous raw second-moment estimate v
@@ -244,6 +245,7 @@ function R2AdamSolver(
   x = V(undef, nvar)
   xt = V(undef, nvar)
   gx = V(undef, nvar)
+  gt = V(undef, nvar)
   s = V(undef, nvar)
   b = fill!(V(undef, nvar), zero(T))
   v = fill!(V(undef, nvar), zero(T))
@@ -255,7 +257,7 @@ function R2AdamSolver(
   obj_vec = fill(typemin(T), value(params.non_mono_size))
   σ = max(value(params.σmin), value(params.σ0))
 
-  return R2AdamSolver{T, V}(x, xt, gx, s, b, v, d, δ, u, obj_vec, σ, zero(T), params)
+  return R2AdamSolver{T, V}(x, xt, gx, gt, s, b, v, d, δ, u, obj_vec, σ, zero(T), params)
 end
 
 function SolverCore.reset!(solver::R2AdamSolver{T}) where {T}
@@ -308,12 +310,12 @@ SolverCore.reset!(solver::R2AdamSolver, ::AbstractNLPModel) = SolverCore.reset!(
 end
 
 """
-    max_feasible_beta(q2, q1, q0, βcap)
+    r2adam_max_beta(q2, q1, q0, βcap)
 
 Return `max { β ∈ [0, βcap] : q2 * β^2 + q1 * β + q0 ≤ 0 }` for a convex quadratic (`q2 ≥ 0`)
 satisfying `q0 ≤ 0`, using a cancellation-free root formula.
 """
-function max_feasible_beta(q2::T, q1::T, q0::T, βcap::T) where {T}
+function r2adam_max_beta(q2::T, q1::T, q0::T, βcap::T) where {T}
   βcap <= zero(T) && return zero(T)
   q0_neg = min(q0, zero(T))
   if evalpoly(βcap, (q0_neg, q1, q2)) <= zero(T)
@@ -349,22 +351,22 @@ function r2adam_damping(ak::T, ωk::T, χk::T, cdamp::T, θ::T, κ2::T, βeff::T
   q2_sd = half * cdamp * χk_pos
   q1_sd = (cdamp - one(T)) * ωk
   q0_sd = (θ - one(T) + half * cdamp) * ak_pos
-  βsd = max_feasible_beta(q2_sd, q1_sd, q0_sd, βeff)
+  βsd = r2adam_max_beta(q2_sd, q1_sd, q0_sd, βeff)
   βsd <= zero(T) && return zero(T)
 
-  # 2. Step-length bound: ‖u_k(β)‖_{W_k⁻¹} ≤ κ2 ‖g_k‖_{W_k⁻¹}
+  # 2. Step-length bound: ‖u_k(β)‖_{D_k⁻¹} ≤ κ2 ‖g_k‖_{D_k⁻¹} ((D_k + σ_k I)⁻¹ for :euclidean)
   unorm_sq = max(zero(T), evalpoly(βsd, (ak_pos, T(2) * ωk, χk_pos)))
   if sqrt(unorm_sq) <= κ2 * sqrt(ak_pos)
     return βsd
   end
   χk_pos <= zero(T) && return βsd
 
-  # Scale by 1 / χk_pos so coefficients stay O(1) and cannot overflow low-precision types (e.g. Float16).
+  # Scale by 1 / χk_pos so that the coefficients of this quadratic stay O(1) in low precision.
   rω = ωk / χk_pos
   rg = sqrt(ak_pos / χk_pos)
   κrg = κ2 * rg
   q0_len = (rg - κrg) * (rg + κrg)
-  return max_feasible_beta(one(T), T(2) * rω, q0_len, βsd)
+  return r2adam_max_beta(one(T), T(2) * rω, q0_len, βsd)
 end
 
 function SolverCore.solve!(
@@ -403,7 +405,7 @@ function SolverCore.solve!(
   variant = value(params.variant)
 
   variant in r2adam_variants_allowed || error("variant must be one of $(r2adam_variants_allowed)")
-  σmin_eff = variant == :fo ? max(σmin, floatmin(T)) : σmin
+  σmin_eff = variant === :linear ? max(σmin, floatmin(T)) : σmin
 
   start_time = time()
   set_time!(stats, 0.0)
@@ -411,6 +413,7 @@ function SolverCore.solve!(
   x = solver.x .= x
   xt = solver.xt
   gx = solver.gx
+  gt = solver.gt
   s = solver.s
   b = solver.b
   v = solver.v
@@ -521,7 +524,7 @@ function SolverCore.solve!(
     if variant === :weighted
       cstep = inv(one(T) + σk)
       cdamp = cstep
-    elseif variant === :fo
+    elseif variant === :linear
       cstep = inv(σk)
       cdamp = zero(T)
     else # :euclidean
@@ -544,8 +547,10 @@ function SolverCore.solve!(
       @. s = -cstep * (u / d)
     end
 
+    # Predicted reduction of φ_k(s) = f + gᵀs + ½ sᵀDₖs (Bₖ = 0 for :linear), computed from s
+    # as in R2N rather than from ak, ωk and χk.
     dot_gs = dot(gx, s)
-    if variant === :fo
+    if variant === :linear
       ΔTk = -dot_gs
     else
       @. xt = d * s
@@ -554,14 +559,24 @@ function SolverCore.solve!(
     end
 
     @. xt = x + s
-    step_underflow = mapreduce(==, &, xt, x)
+    step_underflow = x == xt
 
+    good_grad = false # true when gt already holds ∇f(xt)
     if ΔTk <= zero(T)
       ρk = -T(Inf)
       step_accepted = false
     else
       ft = obj(nlp, xt)
+
+      # Near roundoff, f - ft is dominated by rounding error: use the trapezoidal
+      # estimate f - ft ≈ -½ (∇f(x) + ∇f(xt))ᵀs instead (same test as R2N).
       ared = stats.objective - ft
+      if ΔTk < 10_000 * eps(T) || abs(ared) < 10_000 * eps(T) * abs(stats.objective)
+        grad!(nlp, xt, gt)
+        ared = -(dot(gt, s) + dot_gs) / 2
+        good_grad = true
+      end
+
       if non_mono_size > 1
         idx = mod(successful_iters, non_mono_size) + 1
         solver.obj_vec[idx] = stats.objective
@@ -584,7 +599,11 @@ function SolverCore.solve!(
       set_objective!(stats, ft)
       unbounded = ft < fmin
       if !unbounded
-        grad!(nlp, x, gx)
+        if good_grad
+          gx .= gt
+        else
+          grad!(nlp, x, gx)
+        end
         norm_gx = norm(gx)
       end
       new_iterate = true
