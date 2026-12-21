@@ -103,7 +103,8 @@ end
     return -u + (3 / αbar) * u^2 - (2 / αbar^2) * u^3
   end
   for σ0 in (1e-6, 1.0, 100.0)
-    nlp_toint = ADNLPModel(f_toint, [0.0])
+    # matrix_free = true skips the Hessian sparsity detection, which cannot trace the branch on t.
+    nlp_toint = ADNLPModel(f_toint, [0.0]; matrix_free = true)
     st_toint = R2Adam(nlp_toint; σ0 = σ0, ϵv = ϵv, max_iter = 10_000)
     @test st_toint.status == :first_order
     @test st_toint.dual_feas <= 1e-6
